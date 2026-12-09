@@ -496,7 +496,7 @@ void replaceOldVersion() {
     RegCloseKey(k);
 }
 
-constexpr int kVersion = 800;  // 0.8.0
+constexpr int kVersion = 810;  // 0.8.1
 
 LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     if (m == gTaskbarCreated && m) {  // Explorer restarted and lost the icon

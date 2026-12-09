@@ -7,5 +7,5 @@
 #define IDR_FONT600 600
 #define IDR_FONT700 700
 #define IDR_FONT800 800
-#define VERSION_TEXT "0.8.0"
-#define VERSION_TEXT_W L"0.8.0"
+#define VERSION_TEXT "0.8.1"
+#define VERSION_TEXT_W L"0.8.1"

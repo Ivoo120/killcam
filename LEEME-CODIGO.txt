@@ -1,4 +1,4 @@
-Killcam 0.8.0 (formerly Recién), source code
+Killcam 0.8.1 (formerly Recién), source code
 
 src/common     time, text, log and settings
 src/buffer     what is kept in RAM, and the MP4 writer
