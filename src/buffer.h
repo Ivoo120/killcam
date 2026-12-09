@@ -79,6 +79,7 @@ struct Clip {
     std::vector<Sound> sounds;
     std::vector<int16_t> mix;  // the track with everything; made from `sounds` when empty
     std::string note;          // written into the file, for example "killcam blur 60"
+    int audioKbps = 192;       // each track; the one with everything gets the same
 };
 Clip copyClip(VideoBuffer& video, const std::vector<TrackPtr>& tracks, int64_t from, int64_t to);
 

@@ -1019,7 +1019,11 @@ void Gallery::viewer(Box b) {
         }
         double part = (b_ - a_) / std::max(.1, i->info.duration);
         info = L"Queda en " + decimal(b_ - a_, 1) + L" s, " + sizeText((uint64_t)(i->f.bytes * part));
-    } else info = std::to_wstring(i->info.height) + L"p a " + std::to_wstring((int)std::lround(i->info.fps)) + L" fps, " + sizeText(i->f.bytes);
+    } else {
+        int mbps = i->info.duration > .5 ? (int)std::lround(i->f.bytes * 8 / i->info.duration / 1e6) : 0;
+        info = std::to_wstring(i->info.height) + L"p a " + std::to_wstring((int)std::lround(i->info.fps)) + L" fps, " + (i->info.hevc ? L"H.265, " : L"H.264, ") +
+               (mbps ? std::to_wstring(mbps) + L" Mbps, " : L"") + sizeText(i->f.bytes);
+    }
     float ix = p.x + 18 + bw + 144;
     c_.text(info, {ix, y, r - ix - 6, 35}, {13, 400, cMute, 2});
     settle();
@@ -1082,11 +1086,77 @@ void Gallery::settings(Box b) {
             });
         }},
         {L"Cuánto guarda", L"Lo que pasó antes de tocar la tecla.", false, [=, this](float mid) { segments<int>(R, mid - 18, idOf(42), {{15, L"15 s"}, {30, L"30 s"}, {60, L"1 min"}, {120, L"2 min"}}, set_.seconds, [this](int v) { set_.seconds = v; changed(); }); }},
-        {L"Calidad", L"Usa unos " + sizeText(bytes) + L" de RAM al jugar.", false, [=, this](float mid) { segments<int>(R, mid - 18, idOf(43), {{720, L"720p"}, {1080, L"1080p"}, {1440, L"1440p"}}, set_.height, [this](int v) { set_.height = v; changed(); }); }},
-        {L"Fps", L"120 pesa más y necesita un monitor de 120 Hz o más.", false, [=, this](float mid) { segments<int>(R, mid - 18, idOf(44), {{60, L"60"}, {120, L"120"}}, set_.fps, [this](int v) { set_.fps = v; changed(); }); }},
         sw(L"Estirar a 16:9", L"Los juegos en 4:3 se guardan como se ven en tu pantalla.", &set_.stretch, 2),
         sw(L"Sonido al clipear", L"", &set_.beep, 1),
     });
+
+    // How the video is compressed. A look picks everything at once; each row can then be changed by hand.
+    struct Look { const wchar_t* name; int mbps, rate, cq, preset, codec, audio; const wchar_t* help; };
+    static const Look looks[] = {
+        {L"Liviano", 12, 0, 21, 0, 0, 128, L"Archivos chicos y poca RAM. Para mandar por Discord."},
+        {L"Equilibrado", 0, 0, 21, 1, 0, 192, L"Lo de siempre: buena imagen sin pesar de más."},
+        {L"Alta", 50, 0, 21, 2, 0, 256, L"Más detalle en movimientos rápidos y en el humo o el pasto."},
+        {L"Edición", 120, 2, 18, 2, 0, 320, L"Calidad constante y audio al máximo, para editar."},
+    };
+    int look = -1;
+    for (int k = 0; k < 4; k++) {
+        const Look& l = looks[k];
+        if (set_.mbps == l.mbps && set_.rate == l.rate && (l.rate != 2 || set_.cq == l.cq) && set_.preset == l.preset && set_.codec == l.codec && set_.audioKbps == l.audio) look = k;
+    }
+    auto seg = [&](const std::wstring& name, const std::wstring& help, int id, std::vector<std::pair<int, std::wstring>> o, int* v) {
+        return Row{name, help, false, [=, this](float mid) { segments<int>(R, mid - 18, idOf(id), o, *v, [this, v](int x) { *v = x; changed(); }); }};
+    };
+    std::wstring now = L"Todavía no grabó nada con esta ventana abierta.";
+    if (live_ && live_->outW > 0) {
+        std::string e = live_->encoder;
+        std::wstring chip = e.find("nvenc") != std::string::npos ? L"NVIDIA (NVENC)" : e.find("amf") != std::string::npos ? L"AMD (AMF)" : e.find("_mf") != std::string::npos ? L"Windows" : L"de prueba";
+        now = L"Ahora: " + chip + (e.find("hevc") != std::string::npos ? L", H.265, " : L", H.264, ") + std::to_wstring(live_->outW) + L"x" + std::to_wstring(live_->outH) + L" a " + std::to_wstring(live_->outFps) + L" fps.";
+    }
+    std::vector<Row> q = {
+        {L"Perfil", look >= 0 ? looks[look].help : L"A tu medida: lo que elegiste abajo.", false, [=, this](float mid) {
+            segments<int>(R, mid - 18, idOf(200), {{0, looks[0].name}, {1, looks[1].name}, {2, looks[2].name}, {3, looks[3].name}}, look, [this](int k) {
+                const Look& l = looks[k];
+                set_.mbps = l.mbps;
+                set_.rate = l.rate;
+                set_.cq = l.cq;
+                set_.preset = l.preset;
+                set_.codec = l.codec;
+                set_.audioKbps = l.audio;
+                changed();
+            });
+        }},
+        seg(L"Resolución", L"Nunca graba más grande que tu pantalla.", 43, {{720, L"720p"}, {1080, L"1080p"}, {1440, L"1440p"}, {2160, L"4K"}, {0, L"Nativa"}}, &set_.height),
+        seg(L"Fps", L"Más que los Hz de tu monitor no suma. 120 o más, ideal para blur.", 44, {{30, L"30"}, {60, L"60"}, {120, L"120"}, {144, L"144"}, {240, L"240"}}, &set_.fps),
+        {L"Bitrate", (set_.mbps ? L"" : L"Auto: " + std::to_wstring(set_.autoMbps()) + L" Mbps. ") + L"Usa unos " + sizeText(bytes) + L" de RAM.", false, [=, this](float mid) {
+            std::vector<std::pair<int, std::wstring>> o = {{0, L"Auto"}, {20, L"20"}, {35, L"35"}, {50, L"50"}, {80, L"80"}, {120, L"120"}};
+            bool other = std::none_of(o.begin(), o.end(), [&](auto& p) { return p.first == set_.mbps; });
+            o.push_back({-1, other ? std::to_wstring(set_.mbps) + L" Mbps" : L"Otro"});
+            segments<int>(R, mid - 18, idOf(201), o, other ? -1 : set_.mbps, [this](int v) {
+                if (v >= 0) {
+                    set_.mbps = v;
+                    changed();
+                    return;
+                }
+                ask(L"¿Cuántos Mbps?", std::to_wstring(set_.mbps ? set_.mbps : set_.autoMbps()), L"Guardar", [this](std::wstring t) {
+                    int m = _wtoi(t.c_str());
+                    if (m < 2 || m > 300) {
+                        toast(L"Elegí un número entre 2 y 300");
+                        return;
+                    }
+                    set_.mbps = m;
+                    changed();
+                });
+            });
+        }},
+        seg(L"Control del bitrate", set_.rate == 0 ? L"Variable: gasta más en las escenas movidas y menos en las quietas." : set_.rate == 1 ? L"Constante: siempre el mismo. Lo que piden algunos editores." : L"Calidad constante: la imagen nunca baja. El bitrate es el tope.",
+            202, {{0, L"Variable"}, {1, L"Constante"}, {2, L"Calidad constante"}}, &set_.rate),
+    };
+    if (set_.rate == 2) q.push_back(seg(L"Nivel de calidad", L"Más bajo, mejor imagen. 18 es casi igual al original.", 203, {{16, L"16"}, {18, L"18"}, {21, L"21"}, {24, L"24"}, {28, L"28"}}, &set_.cq));
+    q.push_back(seg(L"Preset", L"Lo hace el chip de video: ninguno le saca FPS al juego.", 204, {{0, L"Rápido"}, {1, L"Equilibrado"}, {2, L"Calidad"}}, &set_.preset));
+    q.push_back(seg(L"Formato", set_.codec ? L"H.265: misma imagen, 30% menos peso. Discord web no lo abre." : L"H.264: se reproduce en todos lados, Discord incluido.", 205, {{0, L"H.264"}, {1, L"H.265"}}, &set_.codec));
+    q.push_back(seg(L"Codificador", now, 206, {{0, L"Automático"}, {1, L"NVIDIA"}, {2, L"AMD"}, {3, L"Windows"}}, &set_.encoder));
+    q.push_back(seg(L"Audio", L"Por pista. 192 alcanza; 320 para editar.", 207, {{128, L"128"}, {192, L"192"}, {256, L"256"}, {320, L"320 kbps"}}, &set_.audioKbps));
+    section(L"Calidad de grabación", L"Vale desde el próximo clip. Si algo no lo soporta tu placa, Killcam usa lo más cercano.", q);
     if (!set_.never.empty()) {
         std::vector<Row> rows;
         int n = 0;

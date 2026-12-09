@@ -192,9 +192,11 @@ void saveClip(int seconds, bool test) {
     GetLocalTime(&t);
     gSaving++;
     gCopying++;
+    int kbps = gSet.audioKbps;
     std::thread([=] {
         Sleep(350);
         Clip clip = copyClip(gVideo, tracks, from, to);
+        clip.audioKbps = kbps;
         gCopying--;
         auto* r = new SaveResult{};
         r->test = test;
@@ -436,7 +438,8 @@ void command(int c) {
 LRESULT reload() {
     Settings old = gSet;
     gSet.load();
-    bool same = old.seconds == gSet.seconds && old.height == gSet.height && old.fps == gSet.fps && old.stretch == gSet.stretch;
+    bool same = old.seconds == gSet.seconds && old.height == gSet.height && old.fps == gSet.fps && old.stretch == gSet.stretch &&
+                old.mbps == gSet.mbps && old.rate == gSet.rate && old.cq == gSet.cq && old.preset == gSet.preset && old.codec == gSet.codec && old.encoder == gSet.encoder;
     if (gAud.running()) {
         auto& now = gAud.tracks();
         auto want = makeTracks();
@@ -493,7 +496,7 @@ void replaceOldVersion() {
     RegCloseKey(k);
 }
 
-constexpr int kVersion = 700;  // 0.7.0
+constexpr int kVersion = 800;  // 0.8.0
 
 LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     if (m == gTaskbarCreated && m) {  // Explorer restarted and lost the icon

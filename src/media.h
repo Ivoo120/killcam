@@ -28,6 +28,7 @@ struct MediaInfo {
     std::vector<MediaTrack> audio;
     int mixStream = -1;        // the track with everything together, when the file has one
     bool blurred = false;      // made by the blur
+    bool hevc = false;         // H.265 rather than H.264
     std::vector<double> keys;  // where a cut can begin without compressing again
 };
 MediaInfo readInfo(const std::wstring& path);

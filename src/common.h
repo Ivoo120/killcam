@@ -42,8 +42,16 @@ constexpr int kMaxSounds = 6;
 
 struct Settings {
     int seconds = 30;       // 15, 30, 60, 120
-    int height = 1080;      // 720, 1080, 1440
-    int fps = 60;           // 60, 120
+    int height = 1080;      // 720, 1080, 1440, 2160, or 0: as big as the screen
+    int fps = 60;           // 30, 60, 120, 144, 240
+    // How the picture is compressed. The defaults are what 0.7 did; everything else is for people who edit.
+    int mbps = 0;           // 0: chosen from size and fps
+    int rate = 0;           // 0 variable (VBR), 1 constant (CBR), 2 constant quality
+    int cq = 21;            // constant quality: lower is better and bigger
+    int preset = 1;         // 0 fastest, 1 balanced, 2 best quality
+    int codec = 0;          // 0 H.264, 1 H.265 (HEVC)
+    int encoder = 0;        // 0 automatic, 1 NVIDIA, 2 AMD, 3 Windows
+    int audioKbps = 192;    // AAC, per track
     bool beep = true;
     bool stretch = false;   // save 4:3 games as 16:9, the way a stretched monitor shows them
     bool hide = true;       // close the window when a game starts
@@ -56,7 +64,8 @@ struct Settings {
     std::vector<Source> sources;
     std::vector<std::wstring> never;  // programs that are not games, whatever they look like (see exeKey)
 
-    int bitrate() const;    // bits per second
+    int bitrate() const;    // bits per second; with constant quality, the most it may use
+    int autoMbps() const;   // what "automatic" means for this size and fps
     int newId() const;
     Source* find(int id);
     void load();

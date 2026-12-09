@@ -63,6 +63,7 @@ MediaInfo readInfo(const std::wstring& path) {
     m.ok = avcodec_find_decoder(v->codecpar->codec_id) != nullptr;
     m.width = v->codecpar->width;
     m.height = v->codecpar->height;
+    m.hevc = v->codecpar->codec_id == AV_CODEC_ID_HEVC;
     m.duration = v->duration > 0 ? v->duration * av_q2d(v->time_base) : in.f->duration / (double)AV_TIME_BASE;
     AVRational r = av_guess_frame_rate(in.f, v, nullptr);
     m.fps = r.den ? av_q2d(r) : 0;
@@ -258,7 +259,7 @@ std::string cutClip(const std::wstring& in, const std::wstring& out, double from
             if (s->codecpar->codec_type != AVMEDIA_TYPE_VIDEO && s->codecpar->codec_type != AVMEDIA_TYPE_AUDIO) continue;
             AVStream* o = avformat_new_stream(oc, nullptr);
             avcodec_parameters_copy(o->codecpar, s->codecpar);
-            o->codecpar->codec_tag = 0;
+            o->codecpar->codec_tag = o->codecpar->codec_id == AV_CODEC_ID_HEVC ? MKTAG('h', 'v', 'c', '1') : 0;
             o->time_base = s->time_base;
             o->avg_frame_rate = s->avg_frame_rate;
             o->disposition = s->disposition;

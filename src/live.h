@@ -19,10 +19,12 @@ struct Live {
     volatile LONG shot;            // counts pictures; pixels[shot & 1] is the finished one
     int w[2], h[2];
     uint32_t pixels[2][kPreviewW * kPreviewH];
+    char encoder[48];              // what is compressing right now, "hevc_nvenc", and at what size
+    volatile LONG outW, outH, outFps, outMbps;
 
     bool watched() const { return wanted > now100(); }
 };
-constexpr uint32_t kLiveVersion = 3;
+constexpr uint32_t kLiveVersion = 4;
 
 Live* createLive();  // recorder
 Live* openLive();    // window; nullptr while the recorder is closed

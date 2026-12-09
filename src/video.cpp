@@ -372,16 +372,21 @@ class Encoder {
 public:
     ~Encoder() { close(); }
 
-    bool open(ID3D11Device* dev, UINT vendor, int w, int h, int fps, int bitrate, VideoBuffer* out) {
+    bool open(ID3D11Device* dev, UINT vendor, int w, int h, int fps, const EncodeOptions& o, VideoBuffer* out) {
         close();
         dev_ = dev;
         dev->GetImmediateContext(&ctx_);
-        w_ = w; h_ = h; fps_ = fps; rate_ = bitrate; out_ = out;
+        w_ = w; h_ = h; fps_ = fps; rate_ = o.bitrate; o_ = o; out_ = out;
         if (!makePool()) return false;
-        bool ok = false;
-        if (vendor == 0x10DE) ok = nvenc(true) || nvenc(false);
-        else if (vendor == 0x1002) ok = amf();
-        ok = ok || mediaFoundation(true) || mediaFoundation(false);
+        // The chosen chip and format first. If they are not there, whatever this card has, and H.264 last of all.
+        auto attempt = [&](bool hevc, int which) {
+            bool nv = which == 1 || (which == 0 && vendor == 0x10DE), am = which == 2 || (which == 0 && vendor == 0x1002);
+            bool ok = nv && (nvenc(hevc, true) || nvenc(hevc, false));
+            ok = ok || (am && amf(hevc));
+            return ok || mediaFoundation(hevc, true) || mediaFoundation(hevc, false);
+        };
+        bool hevc = o.codec == 1;
+        bool ok = attempt(hevc, o.encoder) || (o.encoder && attempt(hevc, 0)) || (hevc && attempt(false, 0));
 #ifdef KILLCAM_TEST
         ok = ok || tryOpen("mpeg4", false, {});
 #endif
@@ -392,7 +397,8 @@ public:
         f->fps = fps;
         format_ = f;
         out->reset(f);
-        logLine("encoder: %s, %dx%d at %d fps, %d Mbps", name_.c_str(), w, h, fps, bitrate / 1'000'000);
+        static const char* modes[] = {"vbr", "cbr", "cq"};
+        logLine("encoder: %s, %dx%d at %d fps, %d Mbps %s (cq %d), preset %d", name_.c_str(), w, h, fps, o.bitrate / 1'000'000, modes[o.rate], o.cq, o.preset);
         return true;
     }
 
@@ -470,9 +476,18 @@ private:
         c->time_base = {1, fps_};
         c->framerate = {fps_, 1};
         c->sample_aspect_ratio = {1, 1};
-        c->bit_rate = rate_;
-        c->rc_max_rate = rate_ + rate_ / 4;
-        c->rc_buffer_size = rate_;
+        if (o_.rate == 1) {  // constant: the same every second
+            c->bit_rate = c->rc_max_rate = rate_;
+            c->rc_buffer_size = rate_;
+        } else if (o_.rate == 2) {  // constant quality: as much as each moment needs, up to the ceiling
+            c->bit_rate = 0;
+            c->rc_max_rate = rate_;
+            c->rc_buffer_size = rate_ * 2;
+        } else {
+            c->bit_rate = rate_;
+            c->rc_max_rate = rate_ + rate_ / 4;
+            c->rc_buffer_size = rate_;
+        }
         c->gop_size = fps_ / 2;  // a key frame every half second: that is how precise a lossless cut can be
         c->max_b_frames = 0;
         c->color_range = AVCOL_RANGE_MPEG;
@@ -489,13 +504,14 @@ private:
         return c;
     }
 
-    bool tryOpen(const char* codecName, bool gpu, std::initializer_list<std::pair<const char*, const char*>> options) {
+    using Options = std::vector<std::pair<std::string, std::string>>;
+    bool tryOpen(const char* codecName, bool gpu, const Options& options) {
         const AVCodec* codec = avcodec_find_encoder_by_name(codecName);
         if (!codec) return false;
         AVCodecContext* c = base(codec, gpu);
         for (auto& [k, v] : options) {
-            int r = av_opt_set(c->priv_data, k, v, 0);
-            if (r < 0) logLine("%s: option %s=%s: %s", codecName, k, v, avText(r).c_str());
+            int r = av_opt_set(c->priv_data, k.c_str(), v.c_str(), 0);
+            if (r < 0) logLine("%s: option %s=%s: %s", codecName, k.c_str(), v.c_str(), avText(r).c_str());
         }
         int r = avcodec_open2(c, codec, nullptr);
         if (r < 0) {
@@ -509,13 +525,33 @@ private:
         return true;
     }
 
-    // No lookahead, no adaptive quantisation: those run on the same cores the game needs.
-    bool nvenc(bool tuned) {
-        if (tuned) return tryOpen("h264_nvenc", true, {{"preset", "p4"}, {"tune", "hq"}, {"profile", "high"}, {"rc", "vbr"}, {"delay", "3"}, {"surfaces", "8"}, {"forced-idr", "1"}, {"no-scenecut", "1"}});
-        return tryOpen("h264_nvenc", true, {{"preset", "p1"}, {"forced-idr", "1"}});
+    // No lookahead, no adaptive quantisation: those run on the same cores the game needs. Everything here happens
+    // in the encoder chip of the card, which the game does not use: the presets trade only that chip's time.
+    bool nvenc(bool hevc, bool tuned) {
+        const char* name = hevc ? "hevc_nvenc" : "h264_nvenc";
+        if (!tuned) return tryOpen(name, true, {{"preset", "p1"}, {"forced-idr", "1"}});
+        static const char* presets[] = {"p2", "p4", "p6"};
+        Options o = {{"preset", presets[o_.preset]}, {"tune", "hq"}, {"profile", hevc ? "main" : "high"}, {"rc", o_.rate == 1 ? "cbr" : "vbr"},
+                     {"delay", "3"}, {"surfaces", "8"}, {"forced-idr", "1"}, {"no-scenecut", "1"}};
+        if (o_.rate == 2) o.push_back({"cq", std::to_string(o_.cq)});
+        if (o_.preset == 2) o.push_back({"multipass", "qres"});
+        return tryOpen(name, true, o);
     }
-    bool amf() { return tryOpen("h264_amf", true, {{"usage", "transcoding"}, {"quality", "balanced"}, {"rc", "vbr_peak"}, {"profile", "high"}}); }
-    bool mediaFoundation(bool hardware) { return tryOpen("h264_mf", false, {{"hw_encoding", hardware ? "1" : "0"}, {"rate_control", "cbr"}, {"scenario", "archive"}}); }
+    bool amf(bool hevc) {
+        static const char* quality[] = {"speed", "balanced", "quality"};
+        Options o = {{"usage", "transcoding"}, {"quality", quality[o_.preset]}, {"profile", hevc ? "main" : "high"}};
+        if (o_.rate == 2) {
+            std::string q = std::to_string(o_.cq);
+            o.insert(o.end(), {{"rc", "cqp"}, {"qp_i", q}, {"qp_p", q}});
+        } else o.push_back({"rc", o_.rate == 1 ? "cbr" : "vbr_peak"});
+        return tryOpen(hevc ? "hevc_amf" : "h264_amf", true, o);
+    }
+    bool mediaFoundation(bool hevc, bool hardware) {
+        Options o = {{"hw_encoding", hardware ? "1" : "0"}, {"scenario", "archive"}};
+        if (o_.rate == 2) o.insert(o.end(), {{"rate_control", "quality"}, {"quality", std::to_string(std::clamp(100 - (o_.cq - 14) * 4, 30, 98))}});
+        else o.push_back({"rate_control", o_.rate == 1 ? "cbr" : "pc_vbr"});
+        return tryOpen(hevc ? "hevc_mf" : "h264_mf", false, o);
+    }
 
     Frame readBack(const AVFrame* f) {
 #ifdef KILLCAM_TEST
@@ -603,6 +639,7 @@ private:
     std::string name_;
     bool onGpu_ = true;
     int w_ = 0, h_ = 0, fps_ = 60, rate_ = 0;
+    EncodeOptions o_;
 };
 
 // ---------------------------------------------------------------- screen
@@ -769,18 +806,34 @@ bool gameRect(const Target& t, const Screen& s, RECT& r) {
     return r.right - r.left >= 320 && r.bottom - r.top >= 200;
 }
 
+}  // namespace
+
+EncodeOptions encodeOptions(const Settings& s) {
+    EncodeOptions o;
+    o.bitrate = s.bitrate();
+    o.rate = s.rate;
+    o.cq = s.cq;
+    o.preset = s.preset;
+    o.codec = s.codec;
+    o.encoder = s.encoder;
+    return o;
+}
+
+namespace {
+
 void outputSize(const RECT& r, const Settings& s, int& w, int& h) {
-    int sw = r.right - r.left, sh = r.bottom - r.top;
-    h = std::min(sh, s.height);
+    int sw = r.right - r.left, sh = r.bottom - r.top, most = s.height > 0 ? s.height : sh;  // 0: as the screen is
+    h = std::min(sh, most);
     double aspect = (double)sw / sh;
     if (s.stretch && aspect < 1.7) {
         aspect = 16.0 / 9;
-        h = s.height;
+        h = most;
     }
     w = (int)std::lround(h * aspect);
-    if (w > 4096) {  // H.264 limit on most cards
-        h = (int)std::lround(4096 / aspect);
-        w = 4096;
+    int widest = s.codec == 1 ? 8192 : 4096;  // H.264 stops at 4096 on most cards
+    if (w > widest) {
+        h = (int)std::lround(widest / aspect);
+        w = widest;
     }
     w &= ~1;
     h &= ~1;
@@ -997,12 +1050,19 @@ void Recorder::run() {
                 if (!enc.isOpen() || resized) {
                     outputSize(r, s_, w, h);
                     last.reset();
-                    if (!enc.open(screen.dev.Get(), screen.vendor, w, h, s_.fps, s_.bitrate(), out_)) {
+                    if (!enc.open(screen.dev.Get(), screen.vendor, w, h, s_.fps, encodeOptions(s_), out_)) {
                         setProblem(L"Ningún codificador de video respondió. Actualizá el driver de la placa y probá de nuevo.");
                         break;
                     }
                     conv.size(w, h);
                     conv.forget();  // a new encoder has new textures
+                    if (live_) {
+                        lstrcpynA(live_->encoder, enc.name().c_str(), sizeof live_->encoder);
+                        live_->outW = w;
+                        live_->outH = h;
+                        live_->outFps = s_.fps;
+                        live_->outMbps = s_.bitrate() / 1'000'000;
+                    }
                     key = true;
                     rect = {0, 0, 0, 0};
                     k = tick(now100()) + 1;  // opening takes a moment; do not count it as lost frames
@@ -1108,7 +1168,9 @@ bool FrameEncoder::open(ID3D11Device* dev, int w, int h, int fps, int bitrate, V
     ComPtr<IDXGIAdapter> a;
     DXGI_ADAPTER_DESC d{};
     if (SUCCEEDED(dev->QueryInterface(__uuidof(IDXGIDevice), (void**)dx.GetAddressOf())) && SUCCEEDED(dx->GetAdapter(&a)) && SUCCEEDED(a->GetDesc(&d))) vendor = d.VendorId;
-    if (!p_->conv.init(dev) || !p_->enc.open(dev, vendor, w, h, fps, bitrate, out)) return false;
+    EncodeOptions o;  // the blur always comes out as H.264, which everything plays
+    o.bitrate = bitrate;
+    if (!p_->conv.init(dev) || !p_->enc.open(dev, vendor, w, h, fps, o, out)) return false;
     p_->conv.size(w, h);
     p_->conv.crop({0, 0, w, h}, w, h);
     p_->base = 0;

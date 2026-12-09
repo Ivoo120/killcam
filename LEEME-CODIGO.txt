@@ -1,4 +1,4 @@
-Killcam 0.7.0 (formerly Recién), source code
+Killcam 0.8.0 (formerly Recién), source code
 
 src/common     time, text, log and settings
 src/buffer     what is kept in RAM, and the MP4 writer
@@ -22,8 +22,8 @@ src/main       tray icon, hotkey, menu; a newer version closes an older one that
 Built on Ubuntu 24.04 with g++-mingw-w64-x86-64-posix: PRE=/path/to/ffmpeg ./build.sh
 Tests: Killcam.exe --selftest <folder>. Screen test build for Wine: EXE=KillcamTest.exe FLAGS=-DKILLCAM_TEST ./build.sh
 
-FFmpeg n7.1.1 (LGPL 2.1), nv-codec-headers n12.0.16.1, AMF headers v1.4.36. Configured with:
---prefix=/home/claude/build/pre --target-os=mingw32 --arch=x86_64 --enable-cross-compile --cross-prefix=x86_64-w64-mingw32- --cc=x86_64-w64-mingw32-gcc-posix --cxx=x86_64-w64-mingw32-g++-posix --pkg-config=pkg-config --pkg-config-flags=--static --extra-cflags=-I/home/claude/build/pre/include --disable-autodetect --disable-everything --disable-programs --disable-doc --disable-debug --disable-avdevice --disable-avfilter --disable-swscale --disable-swresample --disable-postproc --disable-network --enable-w32threads --enable-d3d11va --enable-ffnvcodec --enable-nvenc --enable-amf --enable-mediafoundation --enable-encoder='h264_nvenc,h264_amf,h264_mf,aac,mpeg4' --enable-decoder='h264,aac,mpeg4' --enable-muxer=mp4 --enable-demuxer=mov --enable-protocol=file --enable-parser='h264,aac,mpeg4video' --enable-bsf='extract_extradata,h264_mp4toannexb,aac_adtstoasc'
+FFmpeg n7.1.1 (LGPL 2.1, configured with PKG_CONFIG_PATH=$PRE/lib/pkgconfig), nv-codec-headers n12.0.16.1, AMF headers v1.4.36. Configured with:
+--prefix=/home/claude/build/pre --target-os=mingw32 --arch=x86_64 --enable-cross-compile --cross-prefix=x86_64-w64-mingw32- --cc=x86_64-w64-mingw32-gcc-posix --cxx=x86_64-w64-mingw32-g++-posix --pkg-config=pkg-config --pkg-config-flags=--static --extra-cflags=-I/home/claude/build/pre/include --disable-autodetect --disable-everything --disable-programs --disable-doc --disable-debug --disable-avdevice --disable-avfilter --disable-swscale --disable-swresample --disable-postproc --disable-network --enable-w32threads --enable-d3d11va --enable-ffnvcodec --enable-nvenc --enable-amf --enable-mediafoundation --enable-encoder='h264_nvenc,h264_amf,h264_mf,hevc_nvenc,hevc_amf,hevc_mf,aac,mpeg4' --enable-decoder='h264,hevc,aac,mpeg4' --enable-muxer=mp4 --enable-demuxer=mov --enable-protocol=file --enable-parser='h264,hevc,aac,mpeg4video' --enable-bsf='extract_extradata,h264_mp4toannexb,hevc_mp4toannexb,aac_adtstoasc'
 After 'make install', libavcodec/aom_film_grain.o must be added to libavcodec.a (this minimal build leaves it out).
 Font: Outfit (SIL OFL 1.1), embedded as resources, with its name table fixed so Windows sees one family.
 

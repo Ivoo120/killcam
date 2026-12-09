@@ -227,7 +227,8 @@ std::string writeClip(const std::wstring& path, const Clip& clip) {
         check(avformat_alloc_output_context2(&oc, nullptr, "mp4", file.c_str()), "mp4");
         AVStream* vs = avformat_new_stream(oc, nullptr);
         check(avcodec_parameters_copy(vs->codecpar, f.par), "video parameters");
-        vs->codecpar->codec_tag = 0;
+        // H.265 tagged "hvc1": the way Apple, Premiere and most players expect it in an MP4.
+        vs->codecpar->codec_tag = vs->codecpar->codec_id == AV_CODEC_ID_HEVC ? MKTAG('h', 'v', 'c', '1') : 0;
         vs->time_base = {1, f.fps * 256};
         vs->avg_frame_rate = vs->r_frame_rate = {f.fps, 1};
         for (size_t i = 0; i < tracks.size(); i++) {
@@ -236,7 +237,7 @@ std::string writeClip(const std::wstring& path, const Clip& clip) {
             t.st->disposition = i ? 0 : AV_DISPOSITION_DEFAULT;
             av_dict_set(&t.st->metadata, "handler_name", t.name.c_str(), 0);
             av_dict_set(&t.st->metadata, "title", t.name.c_str(), 0);
-            encodeAudio(t, i ? 160000 : 192000);
+            encodeAudio(t, std::clamp(clip.audioKbps, 96, 320) * 1000);
         }
         if (!clip.note.empty()) av_dict_set(&oc->metadata, "comment", clip.note.c_str(), 0);
         check(avio_open(&oc->pb, file.c_str(), AVIO_FLAG_WRITE), "no se pudo crear el archivo");

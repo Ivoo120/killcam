@@ -6,6 +6,17 @@
 #include <string>
 #include <thread>
 
+// How to compress: from the settings for recording, fixed for the blur.
+struct EncodeOptions {
+    int bitrate = 20'000'000;  // bits per second; with constant quality, the ceiling
+    int rate = 0;              // 0 VBR, 1 CBR, 2 constant quality
+    int cq = 21;
+    int preset = 1;            // 0 fastest, 1 balanced, 2 best
+    int codec = 0;             // 0 H.264, 1 H.265
+    int encoder = 0;           // 0 automatic, 1 NVIDIA, 2 AMD, 3 Windows
+};
+EncodeOptions encodeOptions(const Settings& s);
+
 struct Target {
     HWND window = nullptr;       // the game, or nullptr to record a whole screen (test clip)
     DWORD pid = 0;

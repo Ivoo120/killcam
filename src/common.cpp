@@ -121,9 +121,16 @@ void efficient(bool on) {
     if (f) f(GetCurrentProcess(), 4, &p, sizeof p);
 }
 
+int Settings::autoMbps() const {
+    double base = height == 0 ? 25 : height <= 720 ? 10 : height <= 1080 ? 20 : height <= 1440 ? 35 : 60;
+    double f = fps <= 30 ? .7 : fps <= 60 ? 1 : fps <= 120 ? 1.5 : fps <= 144 ? 1.7 : 2.1;
+    return (int)std::lround(base * f * (codec == 1 ? .7 : 1));  // H.265 needs less for the same picture
+}
+
 int Settings::bitrate() const {
-    int mbps = height <= 720 ? 10 : height <= 1080 ? 20 : 35;
-    return mbps * 1'000'000 / 2 * (fps > 60 ? 3 : 2);
+    int m = mbps > 0 ? mbps : autoMbps();
+    if (rate == 2 && mbps <= 0) m = m * 2;  // constant quality: the cap sits well above the usual
+    return m * 1'000'000;
 }
 
 int Settings::newId() const {
@@ -168,8 +175,15 @@ void Settings::read(const std::wstring& f, const wchar_t* section) {
     auto num = [&](const wchar_t* k, int d) { return (int)GetPrivateProfileIntW(section, k, d, f.c_str()); };
     auto oneOf = [](int v, std::initializer_list<int> ok, int d) { for (int o : ok) if (o == v) return v; return d; };
     seconds = oneOf(num(L"segundos", seconds), {15, 30, 60, 120}, 30);
-    height = oneOf(num(L"calidad", height), {720, 1080, 1440}, 1080);
-    fps = oneOf(num(L"fps", fps), {60, 120}, 60);
+    height = oneOf(num(L"calidad", height), {720, 1080, 1440, 2160, 0}, 1080);
+    fps = oneOf(num(L"fps", fps), {30, 60, 120, 144, 240}, 60);
+    mbps = std::clamp(num(L"bitrate_mbps", mbps), 0, 300);
+    rate = std::clamp(num(L"control", rate), 0, 2);
+    cq = std::clamp(num(L"calidad_constante", cq), 10, 40);
+    preset = std::clamp(num(L"preset", preset), 0, 2);
+    codec = std::clamp(num(L"formato", codec), 0, 1);
+    encoder = std::clamp(num(L"codificador", encoder), 0, 3);
+    audioKbps = oneOf(num(L"audio_kbps", audioKbps), {128, 160, 192, 256, 320}, 192);
     beep = num(L"sonido", beep);
     stretch = num(L"estirar_16_9", stretch);
     hide = num(L"cerrar_al_jugar", hide);
@@ -250,6 +264,13 @@ void Settings::save() const {
     num(L"segundos", seconds);
     num(L"calidad", height);
     num(L"fps", fps);
+    num(L"bitrate_mbps", mbps);
+    num(L"control", rate);
+    num(L"calidad_constante", cq);
+    num(L"preset", preset);
+    num(L"formato", codec);
+    num(L"codificador", encoder);
+    num(L"audio_kbps", audioKbps);
     num(L"sonido", beep);
     num(L"estirar_16_9", stretch);
     num(L"cerrar_al_jugar", hide);
