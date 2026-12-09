@@ -1,0 +1,31 @@
+#include <windows.h>
+#include "resource.h"
+IDI_APP ICON "killcam.ico"
+IDI_IDLE ICON "espera.ico"
+IDI_REC ICON "graba.ico"
+IDR_FONT400 RCDATA "outfit400.ttf"
+IDR_FONT500 RCDATA "outfit500.ttf"
+IDR_FONT600 RCDATA "outfit600.ttf"
+IDR_FONT700 RCDATA "outfit700.ttf"
+IDR_FONT800 RCDATA "outfit800.ttf"
+1 RT_MANIFEST "killcam.manifest"
+1 VERSIONINFO
+FILEVERSION 0,7,0,0
+PRODUCTVERSION 0,7,0,0
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "ProductName", "Killcam"
+      VALUE "FileDescription", "Killcam"
+      VALUE "FileVersion", VERSION_TEXT
+      VALUE "ProductVersion", VERSION_TEXT
+      VALUE "OriginalFilename", "Killcam.exe"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END
